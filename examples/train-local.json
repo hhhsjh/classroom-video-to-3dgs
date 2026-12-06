@@ -1,0 +1,5 @@
+{
+  "transport": "local",
+  "gsplat": "/opt/gsplat",
+  "python": "/opt/gsplat-env/bin/python"
+}

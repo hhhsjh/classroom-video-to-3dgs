@@ -1,0 +1,10 @@
+{
+  "transport": "wsl-ssh",
+  "host": "classroom-gpu",
+  "work_root": "/srv/experiments",
+  "gsplat": "/opt/gsplat",
+  "python": "/opt/gsplat-env/bin/python",
+  "env": {
+    "CUDA_VISIBLE_DEVICES": "0"
+  }
+}
