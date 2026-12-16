@@ -1,0 +1,156 @@
+diff --git a/intermimic/env/tasks/base_task.py b/intermimic/env/tasks/base_task.py
+index 0f6e59e..6f461bf 100644
+--- a/intermimic/env/tasks/base_task.py
++++ b/intermimic/env/tasks/base_task.py
+@@ -161,6 +161,11 @@ class BaseTask():
+ 
+         if self.cam_params_path:
+             cam_params = np.load(self.cam_params_path, allow_pickle=True)['arr_0'].item()
++        self.phone_camera_data = None
++        if np.asarray(cam_params['start_point']).ndim == 2:
++            self.phone_camera_data = cam_params
++            size = np.load(os.path.join(os.path.dirname(self.cam_params_path), 'cam.npz'))['size']
++            camera_props.height, camera_props.width = int(size[0]), int(size[1])
+         # camera_props.horizontal_fov = 93.4
+         # Calculate horizontal FOV from camera intrinsic matrix K
+         # FOV = 2 * arctan(width / (2 * focal_length))
+@@ -179,11 +184,14 @@ class BaseTask():
+             camera_handle = self.gym.create_camera_sensor(self.envs[i], camera_props)
+             self.camera_handles.append(camera_handle)
+             
++            if self.phone_camera_data is not None:
++                from env.tasks.phone_gym_camera import position
++                position(self.gym, self.sim, self.envs[i], camera_handle, cam_params, 0)
+             sim_params = self.gym.get_sim_params(self.sim)
+             if sim_params.up_axis == gymapi.UP_AXIS_Z:
+                 print('up axis is z')
+-                start_point = cam_params['start_point']
+-                end_point = cam_params['end_point']
++                start_point = cam_params['start_point'][0] if self.phone_camera_data is not None else cam_params['start_point']
++                end_point = cam_params['end_point'][0] if self.phone_camera_data is not None else cam_params['end_point']
+                 # start_point[0] = -start_point[0]
+                 # end_point[0] = -end_point[0]
+                 # start_point[1] = -start_point[1]
+@@ -201,7 +209,8 @@ class BaseTask():
+                 # cam_target = gymapi.Vec3(10.0, 0.0, 15.0)
+                 cam_pos = gymapi.Vec3(2.5, 1.0, 2.5)
+                 cam_target = gymapi.Vec3(0.0, 1.0, 0.0)
+-            self.gym.set_camera_location(camera_handle, self.envs[i], cam_pos, cam_target)
++            if self.phone_camera_data is None:
++                self.gym.set_camera_location(camera_handle, self.envs[i], cam_pos, cam_target)
+         view_matrix = self.gym.get_camera_view_matrix(self.sim, self.envs[0], self.camera_handles[0])  
+         proj_matrix = self.gym.get_camera_proj_matrix(self.sim, self.envs[0], self.camera_handles[0])  
+         self.camera_proj_matrix = torch.tensor(proj_matrix, device=self.device)
+@@ -265,6 +274,15 @@ class BaseTask():
+         if not hasattr(self, 'camera_handles'):
+             return
+         self.gym.fetch_results(self.sim, True)
++        if self.phone_camera_data is not None:
++            from env.tasks.phone_gym_camera import position
++            frame_ids = self.progress_buf[:len(self.camera_handles)].detach().cpu().tolist()
++            last = len(self.phone_camera_data['angles']) - 1
++            for i, (handle, frame) in enumerate(zip(self.camera_handles, frame_ids)):
++                frame = min(last, max(0, int(frame)))
++                if self.reverse_time:
++                    frame = last - frame
++                position(self.gym, self.sim, self.envs[i], handle, self.phone_camera_data, frame)
+         self.gym.step_graphics(self.sim)
+         self.gym.render_all_camera_sensors(self.sim)
+         self.gym.start_access_image_tensors(self.sim)
+diff --git a/intermimic/env/tasks/intermimic.py b/intermimic/env/tasks/intermimic.py
+index d57beb8..908c7e3 100644
+--- a/intermimic/env/tasks/intermimic.py
++++ b/intermimic/env/tasks/intermimic.py
+@@ -168,6 +168,19 @@ class InterMimic(Humanoid_SMPLX):
+                 self.ref_obj_mask = self.ref_obj_mask.to(torch.float16).to(self.device)
+         return
+ 
++    def _save_phone_endpoint(self):
++        if (self.mode == 'test' and self.enable_camera_sensors and self.save_images
++                and getattr(self, 'phone_camera_data', None) is not None):
++            self.render_camera_sensors()
++            self.save_cam_imgs()
++            if self.render_seg:
++                self.save_cam_segs()
++
++    def pre_physics_step(self, actions):
++        if self.mode == 'test' and self.save_images and self.progress_buf[0].item() == 0:
++            self._phone_rollout_id = getattr(self, '_phone_rollout_id', -1) + 1
++        super().pre_physics_step(actions)
++
+     def post_physics_step(self):
+         super().post_physics_step()
+         if self.enable_camera_sensors and self.save_images:
+@@ -2014,6 +2027,7 @@ class InterMimic(Humanoid_SMPLX):
+             torch.save(new_hoi_data, os.path.join(self.cam_img_dir, 'intermimic.pt'))
+             quit()
+         if self.mode == 'test' and torch.any(self.progress_buf[0] >= right-1):
++            self._save_phone_endpoint()
+             quit()
+         return
+     
+@@ -2459,10 +2473,24 @@ class InterMimic(Humanoid_SMPLX):
+         if self.play_dataset:
+             frame_id = t[env_ids]
+         else:
+-            frame_id = self.progress_buf[env_ids]
++            frame_id = int(self.progress_buf[env_ids].item()) - getattr(self, 'phone_preroll', 18)
++            if frame_id < 0:
++                return
+         dataname = '_'.join(self.motion_file[-1].split('/')[-2:])
+         rgb_filename = self.cam_img_dir + "/" + 'camera_images' + "/%05d.png" % (frame_id)
+         os.makedirs(self.cam_img_dir + "/" + 'camera_images', exist_ok=True)
++        if getattr(self, 'phone_camera_data', None) is not None:
++            folder = os.path.join(self.cam_img_dir, 'simulated_state')
++            os.makedirs(folder, exist_ok=True)
++            step = int(frame_id)
++            source_frame = len(self.phone_camera_data['angles']) - 1 - step if self.reverse_time else step
++            np.savez(os.path.join(folder, '%05d.npz' % step),
++                     frame=source_frame, simulation_step=int(self.progress_buf[env_ids].item()), rollout_id=getattr(self, '_phone_rollout_id', 0),
++                     object_state=self._target_states[0].detach().cpu().numpy(),
++                     human_joint_positions=self._rigid_body_pos[0].detach().cpu().numpy(),
++                     human_joint_rotations=self._rigid_body_rot[0].detach().cpu().numpy(),
++                     human_contact_forces=self._contact_forces[0].detach().cpu().numpy(),
++                     object_contact_force=self._tar_contact_forces[0].detach().cpu().numpy())
+         cv2.imwrite(rgb_filename, img)
+         return
+ 
+@@ -2475,7 +2503,9 @@ class InterMimic(Humanoid_SMPLX):
+         if self.play_dataset:
+             frame_id = t[env_ids]
+         else:
+-            frame_id = self.progress_buf[env_ids]
++            frame_id = int(self.progress_buf[env_ids].item()) - getattr(self, 'phone_preroll', 18)
++            if frame_id < 0:
++                return
+ 
+         dataname = '_'.join(self.motion_file[-1].split('/')[-2:])
+         rgb_filename = self.cam_img_dir + "/" + 'seg_images' + "/%05d.png" % (frame_id)
+diff --git a/intermimic/env/tasks/phone_gym_camera.py b/intermimic/env/tasks/phone_gym_camera.py
+new file mode 100644
+index 0000000..1f2fdf6
+--- /dev/null
++++ b/intermimic/env/tasks/phone_gym_camera.py
+@@ -0,0 +1,22 @@
++"""Set an Isaac Gym camera from per-frame OpenCV camera-to-world parameters."""
++import numpy as np
++from scipy.spatial.transform import Rotation
++from isaacgym import gymapi
++
++_sensor_basis=None
++
++def position(gym,sim,env,handle,cam,frame):
++    global _sensor_basis
++    if _sensor_basis is None:
++        identity=gymapi.Transform()
++        identity.r=gymapi.Quat(0.,0.,0.,1.)
++        gym.set_camera_transform(handle,env,identity)
++        gym.step_graphics(sim)
++        view=np.asarray(gym.get_camera_view_matrix(sim,env,handle))
++        _sensor_basis=Rotation.from_matrix(view[:3,:3])
++    p=cam['start_point'][frame]
++    pose=gymapi.Transform()
++    pose.p=gymapi.Vec3(*p)
++    rot=Rotation.from_rotvec(cam['angles'][frame])*Rotation.from_quat([1.,0.,0.,0.])*_sensor_basis.inv()
++    pose.r=gymapi.Quat(*rot.as_quat())
++    gym.set_camera_transform(handle,env,pose)
