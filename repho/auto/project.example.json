@@ -1,0 +1,8 @@
+{
+  "video_root": "../videos",
+  "observations_root": "../observations",
+  "output_root": "../runs/repho",
+  "body": "intermimic_humanoid.xml",
+  "pose_model": "pose_landmarker_lite.task",
+  "mass_kg": 5
+}

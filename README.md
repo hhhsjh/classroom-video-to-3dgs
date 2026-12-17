@@ -1,5 +1,7 @@
 # 教室视频 → Blender → 3D Gaussian Splatting
 
+**新视频请从[自动工作流](repho/auto/README.md)开始。** 支持单人双手举放和短距离搬运。提供米制物体与相机轨迹后，可自动提取人体关键点、推断交互时序和脚步，并按需调用 DeepSeek 调参。
+
 本分支还提供 [RePHO 人物与物体交互工作流](repho/README.md)。包含 Room03 椅子 001、软凳 002 的参考动作优化、四状态足部奖励、PPO 微调、物理回放评估和 Isaac Sim 导出。[直接查看奖励代码](repho/runtime/contact_reward.py)
 
 给定一段移动手机拍摄的教室视频、一份实测尺寸和一个可读图的模型 API Key，从零恢复相机和稀疏点云，建立以米为单位、可编辑的 Blender 教室，再训练能在 SuperSplat 打开的 3DGS。相机恢复在本机执行。建模模型可以使用 DeepSeek 或兼容 Chat Completions 的多模态端点。训练可在本机 NVIDIA GPU 或通过 SSH 连接的 Linux GPU 上执行。

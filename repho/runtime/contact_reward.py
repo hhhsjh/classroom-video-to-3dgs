@@ -31,7 +31,7 @@ class ContactReward:
     def __init__(self, env, base, states, sequence):
         dev = env.device
         self.steps = 0
-        self.frames, self.start, self.end = {"001": (304, 78, 266), "002": (295, 88, 216)}[sequence]
+        self.dynamic = sequence == "auto"
         tensor = lambda x: torch.as_tensor(x, dtype=torch.float32, device=dev)
         self.links = torch.tensor(
             [0, 1, 5, 9, 2, 6, 10, 3, 7, 11, 4, 8, 12, 14, 33, 13, 15, 34, 16, 35, 17, 36], device=dev
@@ -39,11 +39,18 @@ class ContactReward:
         self.upper = torch.tensor([9, 12, 15, 16, 17, 18, 19, 20, 21], device=dev)
         self.start_stats = torch.zeros(5, device=dev)
         with np.load(states) as z:
+            if self.dynamic:
+                self.frames = len(z["mode"])
+                self.start, lift, land, self.end = map(int, z["events"])
+                if not 0 < self.start < lift < land < self.end < self.frames:
+                    raise ValueError("Invalid contact schedule")
+            else:
+                self.frames, self.start, self.end = {"001": (304, 78, 266), "002": (295, 88, 216)}[sequence]
             self.phase4 = torch.as_tensor(z["mode"], device=dev, dtype=torch.long)
             assert self.phase4.shape == (self.frames, 2) and torch.all(
                 (self.phase4 >= 0) & (self.phase4 <= 3)
             )
-            if sequence == "002":
+            if self.dynamic or sequence == "002":
                 self.corners = tensor(z["corners"])
                 self.full = tensor(z["raw"])[:, self.links]
                 self.hip = self.full[:, [1, 2], :2].mean(1)
@@ -209,8 +216,7 @@ class ContactReward:
                 torch.isfinite(st).all()
                 and st[8] == 0
                 and st[13] == 0
-                and st[9] > 0
-                and st[:4].min() > 0
+                and (self.dynamic or (st[9] > 0 and st[:4].min() > 0))
             )
             print("CONTACT_STATS", self.steps // 32, "guided", st.cpu().tolist(), flush=True)
             self.walk_stats.zero_()
@@ -226,7 +232,7 @@ class ContactReward:
         )
         if self.steps % 32 == 0:
             assert (
-                self.start_stats[0] > 0
+                (self.dynamic or self.start_stats[0] > 0)
                 and self.start_stats[1] == 0
                 and torch.isfinite(self.start_stats).all()
             )
@@ -243,7 +249,7 @@ class ContactReward:
         if self.steps % 32 == 0:
             a = self.scene_stats
             assert a[8] == 0 and torch.isfinite(a).all()
-            if strength > 0:
+            if strength > 0 and not self.dynamic:
                 assert torch.all(a[4:7] > 0)
             print("ROOM_STATS", self.steps // 32, "guided", a.cpu().tolist(), flush=True)
             a.zero_()
