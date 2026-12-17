@@ -116,7 +116,18 @@ def stage(out, xml, mass):
     save(out / "physical.json", dict(mass_kg=mass))
     for folder, names in [
         (HERE.parent / "runtime", ("runtime.sh", "phone_001_physx.yaml", "contact_reward.py")),
-        (HERE, ("train.py", "pack.py", "rank.py", "workflow.sh", "export_usd.py")),
+        (
+            HERE,
+            (
+                "train.py",
+                "explore.py",
+                "recover.py",
+                "pack.py",
+                "rank.py",
+                "workflow.sh",
+                "export_usd.py",
+            ),
+        ),
     ]:
         for name in names:
             src = folder / name

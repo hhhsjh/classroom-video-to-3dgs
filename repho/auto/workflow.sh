@@ -23,7 +23,9 @@ case "${1:-}" in
         test -s trainB/smplx/nn/mimic_00053048.pth
     fi
     if [[ "$1" != train ]]; then
-        trial search "${POLICY:-$base/trainB/smplx/nn/mimic_00053048.pth}" 4e-6
+        export FROM_CKPT="${POLICY:-$base/trainB/smplx/nn/mimic_00053048.pth}" LR=4e-6
+        test -s "$FROM_CKPT"
+        python recover.py
         cat search/result.json
     fi
     ;;

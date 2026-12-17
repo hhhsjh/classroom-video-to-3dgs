@@ -1,0 +1,20 @@
+{
+  "host": "user@gpu-server",
+  "remote_root": "/work/jobs",
+  "roboskills": "/work/RoboSkills/repo",
+  "uv_bin": "/opt/conda/bin",
+  "uv_cache": "/work/uv-cache",
+  "gym_env": "/work/envs/repho",
+  "repho_code": "/work/RePHO",
+  "torch_extensions": "/work/cache/torch_ext",
+  "output_root": "../runs/repho-raw",
+  "pose_model": "pose_landmarker_lite.task",
+  "body": "intermimic_humanoid.xml",
+  "mass_kg": 5,
+  "agent": "offline",
+  "use_dsh_key": false,
+  "population": 128,
+  "recovery_rounds": 5,
+  "recovery_pop": 1024,
+  "preview": true
+}

@@ -1,6 +1,6 @@
 # 教室视频 → Blender → 3D Gaussian Splatting
 
-**新视频请从[自动工作流](repho/auto/README.md)开始。** 支持单人双手举放和短距离搬运。提供米制物体与相机轨迹后，可自动提取人体关键点、推断交互时序和脚步，并按需调用 DeepSeek 调参。
+**只有原始视频时，请使用[原片到训练的自动流程](repho/auto/RAW.md)。** 完成一次环境设置后，运行 `python -m repho.auto.raw /path/to/video.mp4`，自动估计米制相机与物体轨迹，生成参考动作，训练并检查连续物理回放。
 
 本分支还提供 [RePHO 人物与物体交互工作流](repho/README.md)。包含 Room03 椅子 001、软凳 002 的参考动作优化、四状态足部奖励、PPO 微调、物理回放评估和 Isaac Sim 导出。[直接查看奖励代码](repho/runtime/contact_reward.py)
 

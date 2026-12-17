@@ -11,6 +11,7 @@ import torch
 from contact_reward import ContactReward
 from rank import write_results
 import json
+from explore import boundaries, population
 
 sys.path.insert(0, str(Path("intermimic").resolve()))
 sys.path.insert(1, str(Path.cwd()))
@@ -49,6 +50,14 @@ def install(cls):
                 rng = np.random.default_rng(SEED)
                 gains[1:] += rng.normal(0, [0.08, 0.045, 0.06, 0.08], gains[1:].shape)
                 gains = np.clip(gains, [0.05, 0, 0.05, 0.05], [0.65, 0.30, 0.60, 0.85])
+            if TEST and os.environ.get("EXPLORE"):
+                prev = os.getenv("PARENT")
+                gains = population(PLAN, self.num_envs, SEED, Path(prev) if prev else None)
+                cut = np.array(boundaries(PLAN))
+                self.sections = torch.as_tensor(
+                    np.searchsorted(cut, np.arange(N), side="right"), device=self.device
+                )
+                self.row = torch.arange(self.num_envs, device=self.device)
             np.save(OUT / "params.npy", gains)
 
             def tensor(value):
@@ -57,18 +66,22 @@ def install(cls):
             self.carry_gains = tensor(gains)
             self.walk_weight = tensor(np.array([0.0, 0.45, 1.0, 0.35])[PHASE])
             self.grip_weight = tensor(GRIP)
-        swing, hold, arm, finger = self.carry_gains.unbind(-1)
         t = self.progress_buf.long()
         idx = (t - PRE).clamp(0, N - 1)
         target = self.hoi_data[0, (t + 2).clamp(0, LAST), 7:160]
         diff = (target - regular).clamp(-0.55, 0.55)
         out = regular.clone()
+        grip = self.grip_weight[idx]
+        if self.carry_gains.ndim == 3:
+            swing, hold, arm, finger, spine = self.carry_gains[self.row, self.sections[idx]].unbind(-1)
+        else:
+            swing, hold, arm, finger = self.carry_gains.unbind(-1)
+            spine = 0.16 + 0.09 * grip
         w = self.walk_weight[idx]
         for k in range(2):
             region = slice(k * 12, (k + 1) * 12)
             out[:, region] += diff[:, region] * torch.lerp(hold, swing, w[:, k])[:, None]
-        grip = self.grip_weight[idx]
-        out[:, 24:39] += diff[:, 24:39] * (0.16 + 0.09 * grip[:, None])
+        out[:, 24:39] += diff[:, 24:39] * spine[:, None]
         for h in (39, 96):
             out[:, h : h + 12] += diff[:, h : h + 12] * (arm * (0.85 + 0.15 * grip))[:, None]
             out[:, h + 12 : h + 57] += diff[:, h + 12 : h + 57] * (finger * (0.5 + 0.5 * grip))[:, None]
